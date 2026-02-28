@@ -1,0 +1,277 @@
+import streamlit as st
+import sqlite3
+import pandas as pd
+import plotly.express as px
+import re
+import hashlib
+from datetime import datetime
+
+# ================= DATABASE ================= #
+
+def connect_db():
+    return sqlite3.connect("medivista.db", check_same_thread=False)
+
+def init_db():
+    conn = connect_db()
+    c = conn.cursor()
+
+    # Users
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS users(
+        email TEXT PRIMARY KEY,
+        password TEXT
+    )
+    """)
+
+    # Doctors
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS doctors(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        specialty TEXT,
+        total_slots INTEGER DEFAULT 0,
+        booked_slots INTEGER DEFAULT 0
+    )
+    """)
+
+    # Patients
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS patients(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        age INTEGER,
+        blood_group TEXT,
+        reason TEXT,
+        amount_paid REAL DEFAULT 0,
+        visit_date TEXT
+    )
+    """)
+
+    # Appointments
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS appointments(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        patient_id INTEGER,
+        doctor_id INTEGER,
+        appointment_date TEXT
+    )
+    """)
+
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# ================= UTIL FUNCTIONS ================= #
+
+def hash_password(password):
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def strong_password(password):
+    return (len(password) >= 8 and
+            re.search(r"[A-Z]", password) and
+            re.search(r"[a-z]", password) and
+            re.search(r"[0-9]", password) and
+            re.search(r"[!@#$%^&*]", password))
+
+# ================= UI DESIGN ================= #
+
+st.set_page_config(page_title="MediVista Analytics", layout="wide")
+
+st.markdown("""
+<style>
+.stApp {
+    background: linear-gradient(to right,#1a73e8,#4285f4);
+}
+.login-box {
+    background:white;
+    padding:40px;
+    border-radius:10px;
+}
+div.stButton > button {
+    background:#1a73e8;
+    color:white;
+    border-radius:20px;
+    font-weight:bold;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ================= AUTH SYSTEM ================= #
+
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+if not st.session_state.logged_in:
+
+    col1, col2, col3 = st.columns([1,1,1])
+    with col2:
+        st.markdown("<div class='login-box'>", unsafe_allow_html=True)
+        st.image("https://ssl.gstatic.com/ui/v1/icons/mail/rfr/logo_gmail_lockup_default_1x_r5.png", width=150)
+        st.subheader("Sign in to MediVista")
+
+        mode = st.radio("", ["Login","Register"], horizontal=True)
+
+        email = st.text_input("Email")
+        password = st.text_input("Password", type="password")
+
+        conn = connect_db()
+        c = conn.cursor()
+
+        if mode == "Register":
+            if st.button("Create Account"):
+                if not strong_password(password):
+                    st.error("Password must be 8+ chars with Upper, Lower, Number & Special character")
+                else:
+                    try:
+                        c.execute("INSERT INTO users VALUES (?,?)",
+                                  (email, hash_password(password)))
+                        conn.commit()
+                        st.success("Account created. Please Login.")
+                    except:
+                        st.error("Email already registered.")
+
+        if mode == "Login":
+            if st.button("Login"):
+                c.execute("SELECT * FROM users WHERE email=? AND password=?",
+                          (email, hash_password(password)))
+                if c.fetchone():
+                    st.session_state.logged_in = True
+                    st.rerun()
+                else:
+                    st.error("Invalid credentials")
+
+        conn.close()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+# ================= MAIN APP ================= #
+
+else:
+
+    st.sidebar.title("MediVista Admin")
+    page = st.sidebar.radio("Navigation",
+                            ["Dashboard","Doctors Allotment",
+                             "Patient Details","Appointments"])
+
+    if st.sidebar.button("Logout"):
+        st.session_state.logged_in = False
+        st.rerun()
+
+    conn = connect_db()
+    c = conn.cursor()
+
+    # ================= DASHBOARD ================= #
+    if page == "Dashboard":
+
+        st.title("Hospital Dashboard")
+
+        patients = pd.read_sql_query("SELECT * FROM patients", conn)
+        doctors = pd.read_sql_query("SELECT * FROM doctors", conn)
+        appointments = pd.read_sql_query("SELECT * FROM appointments", conn)
+
+        total_visits = len(patients)
+        total_revenue = patients["amount_paid"].sum() if not patients.empty else 0
+        total_appointments = len(appointments)
+
+        col1,col2,col3 = st.columns(3)
+        col1.metric("Total Visits", total_visits)
+        col2.metric("Total Revenue", f"₹ {total_revenue}")
+        col3.metric("Total Appointments", total_appointments)
+
+        if not patients.empty:
+            fig = px.histogram(patients, x="reason",
+                               title="Visits by Reason")
+            st.plotly_chart(fig, use_container_width=True)
+
+        if not doctors.empty:
+            doctors["vacancies"] = doctors["total_slots"] - doctors["booked_slots"]
+            fig2 = px.bar(doctors,
+                          x="name",
+                          y="booked_slots",
+                          title="Doctor Workload Distribution")
+            st.plotly_chart(fig2, use_container_width=True)
+
+    # ================= DOCTORS ================= #
+    elif page == "Doctors Allotment":
+
+        st.title("Doctors Management")
+
+        with st.form("add_doc"):
+            name = st.text_input("Doctor Name")
+            specialty = st.text_input("Specialty")
+            slots = st.number_input("Total Slots", 0, 100)
+            if st.form_submit_button("Add Doctor"):
+                c.execute("INSERT INTO doctors (name,specialty,total_slots,booked_slots) VALUES (?,?,?,0)",
+                          (name,specialty,slots))
+                conn.commit()
+                st.success("Doctor Added")
+                st.rerun()
+
+        doctors = pd.read_sql_query("SELECT * FROM doctors", conn)
+        if not doctors.empty:
+            doctors["Vacancies"] = doctors["total_slots"] - doctors["booked_slots"]
+            st.dataframe(doctors)
+
+    # ================= PATIENTS ================= #
+    elif page == "Patient Details":
+
+        st.title("Patient Management")
+
+        with st.form("add_patient"):
+            name = st.text_input("Name")
+            age = st.number_input("Age",0,120)
+            blood = st.selectbox("Blood Group",
+                                 ["A+","A-","B+","B-","O+","O-","AB+","AB-"])
+            reason = st.text_input("Reason for Visit")
+            payment = st.number_input("Payment Paid",0.0)
+            if st.form_submit_button("Add Patient"):
+                c.execute("""INSERT INTO patients
+                             (name,age,blood_group,reason,amount_paid,visit_date)
+                             VALUES (?,?,?,?,?,?)""",
+                          (name,age,blood,reason,payment,
+                           datetime.now().strftime("%Y-%m-%d")))
+                conn.commit()
+                st.success("Patient Added")
+                st.rerun()
+
+        st.dataframe(pd.read_sql_query("SELECT * FROM patients", conn))
+
+    # ================= APPOINTMENTS ================= #
+    elif page == "Appointments":
+
+        st.title("Appointment Booking")
+
+        patients = pd.read_sql_query("SELECT id,name FROM patients", conn)
+        doctors = pd.read_sql_query("SELECT id,name,total_slots,booked_slots FROM doctors", conn)
+
+        if not patients.empty and not doctors.empty:
+
+            patient = st.selectbox("Select Patient",
+                                   patients["name"])
+            doctor = st.selectbox("Select Doctor",
+                                  doctors["name"])
+
+            if st.button("Book Appointment"):
+
+                doc = doctors[doctors["name"]==doctor].iloc[0]
+
+                if doc["booked_slots"] < doc["total_slots"]:
+
+                    pid = patients[patients["name"]==patient]["id"].iloc[0]
+                    did = doc["id"]
+
+                    c.execute("INSERT INTO appointments (patient_id,doctor_id,appointment_date) VALUES (?,?,?)",
+                              (pid,did,datetime.now().strftime("%Y-%m-%d")))
+
+                    c.execute("UPDATE doctors SET booked_slots=booked_slots+1 WHERE id=?",
+                              (did,))
+
+                    conn.commit()
+                    st.success("Appointment Booked")
+                    st.rerun()
+                else:
+                    st.error("No slots available")
+
+        st.dataframe(pd.read_sql_query("SELECT * FROM appointments", conn))
+
+    conn.close()
