@@ -58,7 +58,7 @@ def init_db():
 
 init_db()
 
-# ================= VALIDATION FUNCTIONS ================= #
+# ================= VALIDATION ================= #
 
 def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
@@ -74,99 +74,95 @@ def valid_gmail(email):
     pattern = r'^[a-zA-Z0-9._%+-]+@gmail\.com$'
     return re.match(pattern, email)
 
-# ================= UI DESIGN ================= #
+# ================= PAGE DESIGN ================= #
 
 st.set_page_config(page_title="MediVista Analytics", layout="wide")
 
 st.markdown("""
 <style>
 .stApp {
-    background: linear-gradient(to right,#1a73e8,#4285f4);
-}
-.login-box {
-    background:white;
-    padding:40px;
-    border-radius:10px;
+    background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+    color: white;
 }
 div.stButton > button {
-    background:#1a73e8;
-    color:white;
-    border-radius:20px;
-    font-weight:bold;
+    background: #00c6ff;
+    color: white;
+    border-radius: 20px;
+    font-weight: bold;
+}
+section[data-testid="stSidebar"] {
+    background-color: #111;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ================= AUTH SYSTEM ================= #
+# ================= AUTH ================= #
 
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
 
 if not st.session_state.logged_in:
 
-    col1, col2, col3 = st.columns([1,1,1])
-    with col2:
-        st.markdown("<div class='login-box'>", unsafe_allow_html=True)
-        st.image("https://ssl.gstatic.com/ui/v1/icons/mail/rfr/logo_gmail_lockup_default_1x_r5.png", width=150)
-        st.subheader("Sign in to MediVista")
+    st.title("MediVista Analytics")
+    st.subheader("Secure Hospital Administrative Portal")
 
-        mode = st.radio("", ["Login","Register"], horizontal=True)
+    mode = st.radio("Select Option", ["Login", "Register"], horizontal=True)
 
-        email = st.text_input("Email")
-        password = st.text_input("Password", type="password")
+    email = st.text_input("Gmail Address")
+    password = st.text_input("Password", type="password")
 
-        conn = connect_db()
-        c = conn.cursor()
+    conn = connect_db()
+    c = conn.cursor()
 
-        # REGISTER
-        if mode == "Register":
-            if st.button("Create Account"):
+    if mode == "Register":
+        if st.button("Create Account"):
 
-                if not valid_gmail(email):
-                    st.error("Enter valid Gmail (example@gmail.com)")
-                
-                elif not strong_password(password):
-                    st.error("Password must contain:\n"
-                             "• 8+ characters\n"
-                             "• Uppercase letter\n"
-                             "• Lowercase letter\n"
-                             "• Number\n"
-                             "• Special character (!@#$%^&*)")
-                else:
-                    try:
-                        c.execute("INSERT INTO users VALUES (?,?)",
-                                  (email, hash_password(password)))
-                        conn.commit()
-                        st.success("Account created successfully. Please Login.")
-                    except:
-                        st.error("Email already registered.")
-
-        # LOGIN
-        if mode == "Login":
-            if st.button("Login"):
-
-                if not valid_gmail(email):
-                    st.error("Enter valid Gmail format")
-                else:
-                    c.execute("SELECT * FROM users WHERE email=? AND password=?",
+            if not valid_gmail(email):
+                st.error("Enter valid Gmail (example@gmail.com)")
+            
+            elif not strong_password(password):
+                st.error(
+                    "Password must contain:\n"
+                    "• Minimum 8 characters\n"
+                    "• One uppercase letter\n"
+                    "• One lowercase letter\n"
+                    "• One number\n"
+                    "• One special character (!@#$%^&*)"
+                )
+            else:
+                try:
+                    c.execute("INSERT INTO users VALUES (?,?)",
                               (email, hash_password(password)))
-                    if c.fetchone():
-                        st.session_state.logged_in = True
-                        st.rerun()
-                    else:
-                        st.error("Invalid credentials")
+                    conn.commit()
+                    st.success("Account created successfully. Please Login.")
+                except:
+                    st.error("Email already registered.")
 
-        conn.close()
-        st.markdown("</div>", unsafe_allow_html=True)
+    if mode == "Login":
+        if st.button("Login"):
 
-# ================= MAIN APP ================= #
+            if not valid_gmail(email):
+                st.error("Enter valid Gmail format")
+            else:
+                c.execute("SELECT * FROM users WHERE email=? AND password=?",
+                          (email, hash_password(password)))
+                if c.fetchone():
+                    st.session_state.logged_in = True
+                    st.rerun()
+                else:
+                    st.error("Invalid credentials")
+
+    conn.close()
+
+# ================= MAIN APPLICATION ================= #
 
 else:
 
     st.sidebar.title("MediVista Admin")
-    page = st.sidebar.radio("Navigation",
-                            ["Dashboard","Doctors Allotment",
-                             "Patient Details","Appointments"])
+    page = st.sidebar.radio(
+        "Navigation",
+        ["Dashboard", "Doctors Allotment", "Patient Details", "Appointments"]
+    )
 
     if st.sidebar.button("Logout"):
         st.session_state.logged_in = False
@@ -175,7 +171,8 @@ else:
     conn = connect_db()
     c = conn.cursor()
 
-    # ================= DASHBOARD ================= #
+    # ---------------- DASHBOARD ---------------- #
+
     if page == "Dashboard":
 
         st.title("Hospital Dashboard")
@@ -188,7 +185,7 @@ else:
         total_revenue = patients["amount_paid"].sum() if not patients.empty else 0
         total_appointments = len(appointments)
 
-        col1,col2,col3 = st.columns(3)
+        col1, col2, col3 = st.columns(3)
         col1.metric("Total Visits", total_visits)
         col2.metric("Total Revenue", f"₹ {total_revenue}")
         col3.metric("Total Appointments", total_appointments)
@@ -206,7 +203,8 @@ else:
                           title="Doctor Workload Distribution")
             st.plotly_chart(fig2, use_container_width=True)
 
-    # ================= DOCTORS ================= #
+    # ---------------- DOCTORS ---------------- #
+
     elif page == "Doctors Allotment":
 
         st.title("Doctors Management")
@@ -217,38 +215,41 @@ else:
             slots = st.number_input("Total Slots", 0, 100)
             if st.form_submit_button("Add Doctor"):
                 c.execute("INSERT INTO doctors (name,specialty,total_slots,booked_slots) VALUES (?,?,?,0)",
-                          (name,specialty,slots))
+                          (name, specialty, slots))
                 conn.commit()
                 st.success("Doctor Added")
                 st.rerun()
 
         st.dataframe(pd.read_sql_query("SELECT * FROM doctors", conn))
 
-    # ================= PATIENTS ================= #
+    # ---------------- PATIENTS ---------------- #
+
     elif page == "Patient Details":
 
         st.title("Patient Management")
 
         with st.form("add_patient"):
             name = st.text_input("Name")
-            age = st.number_input("Age",0,120)
+            age = st.number_input("Age", 0, 120)
             blood = st.selectbox("Blood Group",
                                  ["A+","A-","B+","B-","O+","O-","AB+","AB-"])
             reason = st.text_input("Reason for Visit")
-            payment = st.number_input("Payment Paid",0.0)
+            payment = st.number_input("Payment Paid", 0.0)
             if st.form_submit_button("Add Patient"):
-                c.execute("""INSERT INTO patients
-                             (name,age,blood_group,reason,amount_paid,visit_date)
-                             VALUES (?,?,?,?,?,?)""",
-                          (name,age,blood,reason,payment,
-                           datetime.now().strftime("%Y-%m-%d")))
+                c.execute("""
+                    INSERT INTO patients
+                    (name,age,blood_group,reason,amount_paid,visit_date)
+                    VALUES (?,?,?,?,?,?)
+                """, (name, age, blood, reason,
+                      payment, datetime.now().strftime("%Y-%m-%d")))
                 conn.commit()
                 st.success("Patient Added")
                 st.rerun()
 
         st.dataframe(pd.read_sql_query("SELECT * FROM patients", conn))
 
-    # ================= APPOINTMENTS ================= #
+    # ---------------- APPOINTMENTS ---------------- #
+
     elif page == "Appointments":
 
         st.title("Appointment Booking")
@@ -258,24 +259,22 @@ else:
 
         if not patients.empty and not doctors.empty:
 
-            patient = st.selectbox("Select Patient",
-                                   patients["name"])
-            doctor = st.selectbox("Select Doctor",
-                                  doctors["name"])
+            patient = st.selectbox("Select Patient", patients["name"])
+            doctor = st.selectbox("Select Doctor", doctors["name"])
 
             if st.button("Book Appointment"):
 
-                doc = doctors[doctors["name"]==doctor].iloc[0]
+                doc = doctors[doctors["name"] == doctor].iloc[0]
 
                 if doc["booked_slots"] < doc["total_slots"]:
 
-                    pid = patients[patients["name"]==patient]["id"].iloc[0]
+                    pid = patients[patients["name"] == patient]["id"].iloc[0]
                     did = doc["id"]
 
                     c.execute("INSERT INTO appointments (patient_id,doctor_id,appointment_date) VALUES (?,?,?)",
-                              (pid,did,datetime.now().strftime("%Y-%m-%d")))
+                              (pid, did, datetime.now().strftime("%Y-%m-%d")))
 
-                    c.execute("UPDATE doctors SET booked_slots=booked_slots+1 WHERE id=?",
+                    c.execute("UPDATE doctors SET booked_slots = booked_slots + 1 WHERE id=?",
                               (did,))
 
                     conn.commit()
