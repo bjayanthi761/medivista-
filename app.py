@@ -15,7 +15,6 @@ def init_db():
     conn = connect_db()
     c = conn.cursor()
 
-    # Users
     c.execute("""
     CREATE TABLE IF NOT EXISTS users(
         email TEXT PRIMARY KEY,
@@ -23,7 +22,6 @@ def init_db():
     )
     """)
 
-    # Doctors
     c.execute("""
     CREATE TABLE IF NOT EXISTS doctors(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,7 +32,6 @@ def init_db():
     )
     """)
 
-    # Patients
     c.execute("""
     CREATE TABLE IF NOT EXISTS patients(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,7 +44,6 @@ def init_db():
     )
     """)
 
-    # Appointments
     c.execute("""
     CREATE TABLE IF NOT EXISTS appointments(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,7 +58,7 @@ def init_db():
 
 init_db()
 
-# ================= UTIL FUNCTIONS ================= #
+# ================= VALIDATION FUNCTIONS ================= #
 
 def hash_password(password):
     return hashlib.sha256(password.encode()).hexdigest()
@@ -73,6 +69,10 @@ def strong_password(password):
             re.search(r"[a-z]", password) and
             re.search(r"[0-9]", password) and
             re.search(r"[!@#$%^&*]", password))
+
+def valid_gmail(email):
+    pattern = r'^[a-zA-Z0-9._%+-]+@gmail\.com$'
+    return re.match(pattern, email)
 
 # ================= UI DESIGN ================= #
 
@@ -118,28 +118,43 @@ if not st.session_state.logged_in:
         conn = connect_db()
         c = conn.cursor()
 
+        # REGISTER
         if mode == "Register":
             if st.button("Create Account"):
-                if not strong_password(password):
-                    st.error("Password must be 8+ chars with Upper, Lower, Number & Special character")
+
+                if not valid_gmail(email):
+                    st.error("Enter valid Gmail (example@gmail.com)")
+                
+                elif not strong_password(password):
+                    st.error("Password must contain:\n"
+                             "• 8+ characters\n"
+                             "• Uppercase letter\n"
+                             "• Lowercase letter\n"
+                             "• Number\n"
+                             "• Special character (!@#$%^&*)")
                 else:
                     try:
                         c.execute("INSERT INTO users VALUES (?,?)",
                                   (email, hash_password(password)))
                         conn.commit()
-                        st.success("Account created. Please Login.")
+                        st.success("Account created successfully. Please Login.")
                     except:
                         st.error("Email already registered.")
 
+        # LOGIN
         if mode == "Login":
             if st.button("Login"):
-                c.execute("SELECT * FROM users WHERE email=? AND password=?",
-                          (email, hash_password(password)))
-                if c.fetchone():
-                    st.session_state.logged_in = True
-                    st.rerun()
+
+                if not valid_gmail(email):
+                    st.error("Enter valid Gmail format")
                 else:
-                    st.error("Invalid credentials")
+                    c.execute("SELECT * FROM users WHERE email=? AND password=?",
+                              (email, hash_password(password)))
+                    if c.fetchone():
+                        st.session_state.logged_in = True
+                        st.rerun()
+                    else:
+                        st.error("Invalid credentials")
 
         conn.close()
         st.markdown("</div>", unsafe_allow_html=True)
@@ -207,10 +222,7 @@ else:
                 st.success("Doctor Added")
                 st.rerun()
 
-        doctors = pd.read_sql_query("SELECT * FROM doctors", conn)
-        if not doctors.empty:
-            doctors["Vacancies"] = doctors["total_slots"] - doctors["booked_slots"]
-            st.dataframe(doctors)
+        st.dataframe(pd.read_sql_query("SELECT * FROM doctors", conn))
 
     # ================= PATIENTS ================= #
     elif page == "Patient Details":
